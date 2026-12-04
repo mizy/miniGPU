@@ -223,6 +223,7 @@ impl Scene {
                 intensity: 1.,
                 direction: [1., 1., -1.],
                 color: [1., 1., 0.8, 1.0],
+                ..Default::default()
             },
         );
         self.set_entity_component::<Box<dyn LightTrait>>(entity_id, Box::new(light), "light");

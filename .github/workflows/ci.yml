@@ -1,0 +1,130 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  native:
+    name: Library, examples and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # Linking the winit-based examples and the test binary needs the usual
+      # X11 / Wayland development packages on Linux.
+      - name: Install windowing dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev \
+            libxi-dev libxcursor-dev libxinerama-dev libegl1-mesa-dev \
+            libgl1-mesa-dev
+
+      - uses: Swatinem/rust-cache@v2
+
+      # `check` type-checks the library plus every example without linking, so
+      # a broken example fails the build.
+      - name: Check the library and all examples
+        run: cargo check --all-targets
+
+      - name: Run tests
+        run: cargo test --lib
+
+  wasm:
+    name: WebAssembly package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Type-check the wasm crate
+        run: cargo check -p mini_gpu_web --target wasm32-unknown-unknown
+
+      # The `loaders` feature pulls in `tobj`, which pulls in `getrandom`, which
+      # refuses to build for wasm32-unknown-unknown unless its `js` feature is on.
+      # That only shows up when the feature is enabled, so check it here.
+      - name: Type-check the wasm crate with the loaders feature
+        run: cargo check -p mini_gpu_web --target wasm32-unknown-unknown --features loaders
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: latest
+
+      - name: Build the package
+        run: wasm-pack build crates/mini_gpu_web --target web --release --out-dir ../../dist/pkg
+
+      - name: Report the bundle size
+        run: |
+          ls -l dist/pkg
+          echo "gzipped wasm (no loaders): $(gzip -c dist/pkg/mini_gpu_web_bg.wasm | wc -c) bytes"
+
+  # The Storybook is the demo, so it gets built on every push. The browser probe
+  # (`make probe`) is deliberately not part of this job: GitHub's runners have no
+  # GPU, and a story failing to find an adapter there says nothing about the
+  # code. Run it locally, where the driver is real.
+  storybook:
+    name: Storybook build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # `npm ci` rather than `npm install`: it fails if the lockfile has drifted
+      # from package.json, which is exactly what a dependency bump PR should not
+      # be able to hide.
+      - name: Install Storybook dependencies
+        run: make storybook-deps STORYBOOK_INSTALL="npm ci --no-audit --no-fund"
+
+      # `staticDirs` points at `storybook/public`, which has to exist before the
+      # build runs — and building it here means the stories are compiled against
+      # the real wasm artifact rather than a placeholder.
+      - name: Build the wasm package the stories run against
+        run: make storybook-wasm
+
+      - name: Copy the example assets
+        run: make storybook-assets
+
+      - name: Build the static Storybook
+        run: cd storybook && npm run build
+
+      # Catches a story file that the `stories` glob stopped matching, which the
+      # build itself stays silent about.
+      - name: Check the story index
+        run: node scripts/check-stories.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: storybook-static
+          path: storybook/storybook-static
+          retention-days: 7

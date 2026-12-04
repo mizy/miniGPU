@@ -11,11 +11,14 @@ pub struct DirectionalLight {
 }
 
 #[repr(C)]
-#[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable, Default)]
 pub struct DirectionalLightUniform {
     pub direction: [f32; 3],
+    /// Padding so `color` lands on the 16-byte boundary WGSL uses for `vec4`.
+    pub _pad0: f32,
     pub color: [f32; 4],
     pub intensity: f32,
+    pub _pad1: [f32; 3],
 }
 
 impl DirectionalLight {

@@ -1,0 +1,68 @@
+[package]
+name = "mini_gpu_web"
+version = "0.1.0"
+edition = "2021"
+description = "WebAssembly / JavaScript bindings for mini_gpu — a web-first WebGPU rendering engine"
+license = "MIT"
+repository = "https://github.com/mizy/miniGPU"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mini_gpu = { path = "../..", default-features = false, features = ["web"] }
+wgpu = "30.0"
+glam = "0.34"
+bytemuck = { version = "1.25", features = ["derive"] }
+log = "0.4"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"
+
+# ---- features ----------------------------------------------------------------
+
+[features]
+default = []
+
+# `.obj` / `.glb` / `.gltf` loading. Off by default because the parsers are a
+# significant chunk of the bundle (`tobj` plus `gltf` plus the `image` decoders)
+# and most embedders never call them: at the time of writing, enabling this
+# roughly doubles the gzipped size. Turn it on when you actually want to load
+# models at runtime.
+loaders = [
+    "mini_gpu/assets-obj",
+    "mini_gpu/assets-gltf",
+    "mini_gpu/assets-image",
+    # `tobj` -> `ahash` -> `getrandom`, which refuses to build for
+    # `wasm32-unknown-unknown` unless its `js` backend is selected. Pulled in
+    # only with `loaders` so the default bundle does not carry a RNG it never
+    # uses.
+    "dep:getrandom",
+]
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+    "Window",
+    "Document",
+    "Element",
+    "HtmlElement",
+    "HtmlCanvasElement",
+    "CanvasRenderingContext2d",
+    "ImageBitmap",
+    "ImageData",
+    "Blob",
+    "BlobPropertyBag",
+    "Response",
+    "Navigator",
+    "console",
+]
+
+# Only needed to satisfy `tobj`'s transitive `getrandom` on wasm; see the
+# `loaders` feature below.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", optional = true, features = ["js"] }
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]

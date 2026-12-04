@@ -1,5 +1,5 @@
 use crate::{
-    components::mesh::{Mesh, VertexFormat, VertexPositionNormalTexture, VertexPositionTexture},
+    components::mesh::{Mesh, VertexFormat, VertexPositionTexture},
     renderer::Renderer,
 };
 
@@ -91,7 +91,7 @@ pub fn make_plane_data(config: MakePlaneConfig) -> (Vec<f32>, Vec<u32>, Vec<f32>
 }
 
 pub fn make_plane_mesh(config: MakePlaneConfig, renderer: &Renderer) -> Mesh {
-    let (vertices, indices, normals, uvs) = make_plane_data(config);
+    let (vertices, indices, _normals, uvs) = make_plane_data(config);
     let mut vertexes = Vec::new();
 
     for i in 0..(vertices.len() / 3) {

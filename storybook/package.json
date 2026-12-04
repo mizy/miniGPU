@@ -1,0 +1,18 @@
+{
+  "name": "mini-gpu-storybook",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Storybook for mini_gpu — every engine capability as an isolated WebGPU canvas",
+  "license": "MIT",
+  "scripts": {
+    "storybook": "storybook dev -p 6006 --no-open",
+    "build": "storybook build -o storybook-static",
+    "preview": "python3 -m http.server 6006 --bind 127.0.0.1 --directory storybook-static"
+  },
+  "devDependencies": {
+    "@storybook/html-vite": "^10.6.2",
+    "storybook": "^10.6.2",
+    "vite": "^8.3.4"
+  }
+}

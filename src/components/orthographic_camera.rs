@@ -1,9 +1,9 @@
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use wgpu::util::DeviceExt;
 
 use crate::renderer::Renderer;
 
-use super::perspective_camera::{CameraTrait, CameraUniform};
+use super::perspective_camera::{orthographic_matrix, view_matrix, CameraTrait, CameraUniform};
 pub struct OrthographicCamera {
     pub config: OrthographicCameraConfig,
     pub buffer: wgpu::Buffer,
@@ -37,8 +37,8 @@ impl Default for OrthographicCameraConfig {
 impl OrthographicCamera {
     pub fn new(config: OrthographicCameraConfig, renderer: &Renderer) -> OrthographicCamera {
         let uniform = CameraUniform::new(
-            Mat4::look_at_rh(config.position, config.target, config.up),
-            Mat4::orthographic_rh(
+            view_matrix(config.position, config.target, config.up),
+            orthographic_matrix(
                 -config.width / 2.0,
                 config.width / 2.0,
                 -config.width / 2.0 / config.aspect,
@@ -78,8 +78,8 @@ impl CameraTrait for OrthographicCamera {
         let width = self.config.width * zoom;
         let height = width / self.config.aspect;
         let uniform = CameraUniform::new(
-            Mat4::look_at_rh(self.config.position, self.config.target, self.config.up),
-            Mat4::orthographic_rh(
+            view_matrix(self.config.position, self.config.target, self.config.up),
+            orthographic_matrix(
                 -width / 2.0,
                 width / 2.0,
                 -height / 2.0,
@@ -87,7 +87,7 @@ impl CameraTrait for OrthographicCamera {
                 self.config.near,
                 self.config.far,
             ),
-            self.config.position.clone(),
+            self.config.position,
         );
         renderer
             .queue

@@ -1,106 +1,66 @@
-use ::mini_gpu::{
+//! An `.obj` model seen through an orthographic camera, with an axis gizmo.
+//!
+//! Orthographic projection + the map-style controller is the combination CAD
+//! and map viewers want: pan and rotate without perspective distortion.
+
+#[path = "common/mod.rs"]
+mod common;
+
+use mini_gpu::{
     components::{controller::map::MapController, orthographic_camera::OrthographicCamera},
-    mini_gpu::{self, MiniGPU},
-    system::mesh_render::MeshRender,
-    utils::{self, axis, texture::Texture},
+    utils::{self, axis},
+    MiniGPU,
 };
-use winit::{
-    event::{Event, WindowEvent},
-    event_loop::EventLoop,
-    window::Window,
-};
+use winit::event::WindowEvent;
 
-fn main() {
-    pollster::block_on(run());
-    print!("Hello, world!");
+struct OrthographicDemo {
+    controller: MapController,
 }
 
-async fn run() {
-    env_logger::init();
-    let event_loop = EventLoop::new().unwrap();
-    let window = Window::new(&event_loop).unwrap();
-    let size = window.inner_size();
-    let mut mini_gpu = mini_gpu::MiniGPU::new(
-        mini_gpu::MiniGPUConfig {
-            width: size.width,
-            height: size.height,
-        },
-        window,
-    )
-    .await;
-    utils::camera::default_orthographic_camera(&mut mini_gpu);
-    make_test_mesh(&mut mini_gpu).await;
-    axis::add_xyz_line(&mut mini_gpu, Some(10.));
-    let mut camera_controller = MapController::default();
-    camera_controller.config.width = mini_gpu.renderer.viewport.width;
-    camera_controller.config.height = mini_gpu.renderer.viewport.height;
+impl common::AppHooks for OrthographicDemo {
+    fn setup(&mut self, gpu: &mut MiniGPU) {
+        utils::camera::default_orthographic_camera(gpu);
 
-    mini_gpu
-        .renderer
-        .add_system("render".to_string(), Box::new(MeshRender {}));
-    event_loop
-        .run(move |event, target| {
-            let window = &mini_gpu.renderer.window;
-            let camera = mini_gpu.scene.get_default_camera().unwrap();
-            match event {
-                Event::WindowEvent {
-                    ref event,
-                    window_id,
-                } if window_id == window.id() => {
-                    camera_controller.process_events(event);
-                    match event {
-                        WindowEvent::RedrawRequested => {
-                            camera_controller.update(camera);
-                            camera.update_bind_group(&mini_gpu.renderer);
-                            if let Err(e) = mini_gpu.renderer.render(&mini_gpu.scene) {
-                                println!("Failed to render: {}", e);
-                            }
-                        }
-                        WindowEvent::Resized(physical_size) => {
-                            mini_gpu
-                                .renderer
-                                .resize(physical_size.width, physical_size.height);
-                            camera.set_aspect(
-                                physical_size.width as f32 / physical_size.height as f32,
-                                &mini_gpu.renderer,
-                            );
-                            camera_controller.config.width = mini_gpu.renderer.viewport.width;
-                            camera_controller.config.height = mini_gpu.renderer.viewport.height;
-                            mini_gpu.renderer.window.request_redraw();
-                        }
-                        WindowEvent::CloseRequested => target.exit(),
-                        _ => {}
-                    }
-                }
-
-                Event::AboutToWait => {
-                    mini_gpu.renderer.window.request_redraw();
-                }
-                _ => {}
+        pollster::block_on(async {
+            let path = std::path::Path::new("examples/models/cube/cube.obj");
+            if let Err(error) = utils::obj::load_obj(path, gpu).await {
+                eprintln!("failed to load {}: {error:?}", path.display());
             }
-        })
-        .unwrap();
-}
+        });
 
-async fn make_test_mesh(mini_gpu: &mut MiniGPU) {
-    let path = std::path::Path::new("examples/models/cube/cube.obj");
-    let obj = utils::obj::load_obj(path, mini_gpu).await;
-    match obj {
-        Ok(size) => {
-            println!("Loaded obj with {} vertices", size);
-        }
-        Err(e) => {
-            println!("Failed to load obj ({:?})", e,);
-        }
+        axis::add_xyz_line(gpu, Some(10.));
+
+        let camera = gpu.scene.get_default_camera().unwrap();
+        let orthographic = camera
+            .as_any()
+            .downcast_mut::<OrthographicCamera>()
+            .unwrap();
+        orthographic.config.width = 10.0;
+        orthographic.config.aspect = gpu.renderer.viewport.aspect;
+        orthographic.config.position.z = 10.0;
+        camera.update_bind_group(&gpu.renderer);
+
+        self.controller.config.width = gpu.renderer.viewport.width;
+        self.controller.config.height = gpu.renderer.viewport.height;
+        self.controller.config.scale_factor = gpu.renderer.viewport.scale_factor;
     }
 
-    let camera = mini_gpu.scene.get_default_camera().unwrap();
-    let orthographic_camera = camera
-        .as_any()
-        .downcast_mut::<OrthographicCamera>()
-        .unwrap();
-    orthographic_camera.config.width = 10.0;
-    orthographic_camera.config.aspect = mini_gpu.renderer.viewport.aspect;
-    orthographic_camera.config.position.z = 10.0;
-    camera.update_bind_group(&mini_gpu.renderer);
+    fn event(&mut self, event: &WindowEvent, _gpu: &mut MiniGPU) {
+        self.controller.process_events(event);
+    }
+
+    fn update(&mut self, gpu: &mut MiniGPU) {
+        let camera = gpu.scene.get_default_camera().unwrap();
+        self.controller.update(camera);
+        camera.update_bind_group(&gpu.renderer);
+    }
+}
+
+fn main() {
+    common::run(
+        common::AppConfig::new("mini_gpu — orthographic camera"),
+        OrthographicDemo {
+            controller: MapController::default(),
+        },
+    );
 }

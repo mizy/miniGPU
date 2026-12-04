@@ -4,6 +4,34 @@ use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::renderer::Renderer;
+
+/// Right-handed Y-up view matrix. glam 0.34 moved these helpers into the
+/// `camera` module.
+#[inline]
+pub(crate) fn view_matrix(eye: Vec3, center: Vec3, up: Vec3) -> Mat4 {
+    glam::camera::rh::view::look_at_mat4(eye, center, up)
+}
+
+/// Right-handed perspective projection with wgpu's NDC convention
+/// (Z in `[0, 1]`, Y up) — glam calls this the `directx` convention.
+#[inline]
+pub(crate) fn perspective_matrix(fov_radians: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
+    glam::camera::rh::proj::directx::perspective(fov_radians, aspect, near, far)
+}
+
+/// Right-handed orthographic projection for wgpu's NDC convention.
+#[inline]
+pub(crate) fn orthographic_matrix(
+    left: f32,
+    right: f32,
+    bottom: f32,
+    top: f32,
+    near: f32,
+    far: f32,
+) -> Mat4 {
+    glam::camera::rh::proj::directx::orthographic(left, right, bottom, top, near, far)
+}
+
 pub struct PerspectiveCamera {
     pub config: PerspectiveCameraConfig,
     pub buffer: wgpu::Buffer,
@@ -36,8 +64,8 @@ impl PerspectiveCameraConfig {
 impl PerspectiveCamera {
     pub fn new(config: PerspectiveCameraConfig, renderer: &Renderer) -> PerspectiveCamera {
         let uniform = CameraUniform::new(
-            Mat4::look_at_rh(config.position, config.target, config.up),
-            Mat4::perspective_rh(
+            view_matrix(config.position, config.target, config.up),
+            perspective_matrix(
                 config.fov.to_radians(),
                 config.aspect,
                 config.near,
@@ -92,14 +120,14 @@ pub trait CameraTrait {
 impl CameraTrait for PerspectiveCamera {
     fn update_bind_group(&mut self, renderer: &Renderer) {
         let uniform = CameraUniform::new(
-            Mat4::look_at_rh(self.config.position, self.config.target, self.config.up),
-            Mat4::perspective_rh(
+            view_matrix(self.config.position, self.config.target, self.config.up),
+            perspective_matrix(
                 self.config.fov.to_radians(),
                 self.config.aspect,
                 self.config.near,
                 self.config.far,
             ),
-            self.config.position.clone(),
+            self.config.position,
         );
         renderer
             .queue

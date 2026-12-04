@@ -1,2 +1,7 @@
 [net]
-git-fetch-with-cli = true 
+git-fetch-with-cli = true
+
+# WebGPU bindings in `web-sys` still live behind the unstable API gate.
+# Scoped to the wasm target so native builds are not affected.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg=web_sys_unstable_apis"]

@@ -17,7 +17,6 @@ pub fn make_mesh(
     entity_id: usize,
 ) {
     let (vertices, indices) = make_width_line_vertexes(path, width);
-    println!("vertices: {:?}", vertices);
     let mesh = Mesh::new_position_only(vertices, indices, renderer);
     scene.set_entity_component(entity_id, mesh, "mesh");
 }

@@ -2,7 +2,6 @@ use glam::Vec2;
 use winit::{
     event::{ElementState, KeyEvent, WindowEvent},
     keyboard::Key,
-    window,
 };
 
 use crate::components::{

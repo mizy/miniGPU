@@ -58,7 +58,7 @@ impl Transform {
         buffer
     }
 
-    pub fn update_bind_group(&mut self, renderer: &Renderer) {}
+    pub fn update_bind_group(&mut self, _renderer: &Renderer) {}
 
     pub fn default(renderer: &Renderer) -> Transform {
         Transform::new(

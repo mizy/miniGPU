@@ -2,6 +2,9 @@
 
 #include <CameraUniform>
 
+// The include above only declares the struct — see the note in sprite.wgsl.
+@group(1) @binding(0) var<uniform> camera: CameraUniform;
+
 @vertex
 fn vs_main(@location(0) pos: vec3f) ->@builtin(position) vec4f {
   return camera.view_projection * vec4f(pos, 1.);

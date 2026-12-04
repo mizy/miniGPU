@@ -1,0 +1,220 @@
+/*
+ * Storybook chrome. The engine never owns the page, so the story root is a bare
+ * canvas on a void background.
+ */
+
+:root {
+  color-scheme: dark;
+  --ink: #e8ecf6;
+  --ink-dim: #8b95ad;
+  --panel: rgba(10, 14, 24, 0.74);
+  --edge: rgba(140, 160, 200, 0.18);
+  --danger: rgba(255, 130, 130, 0.35);
+}
+
+html,
+body {
+  margin: 0;
+  background: #05070c;
+}
+
+#storybook-root {
+  width: 100%;
+  height: 100%;
+}
+
+/* --- story host ------------------------------------------------------------ */
+
+.story-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  background: #05070c;
+}
+
+.story-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* WebGPU surfaces do not like fractional sizes; the harness rounds the
+     backing store to whole pixels. */
+  outline: none;
+}
+
+/* --- DOM-only stories ------------------------------------------------------ */
+
+/* Used by stories that are not about a render pass at all — the compute one
+   creates its own device, which is the point it is making. */
+.story-host--dom {
+  overflow: auto;
+  font: 12.5px/1.65 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink);
+}
+
+.story-host--dom .story-hud {
+  position: static;
+  margin: 14px 0 0 14px;
+  display: inline-block;
+}
+
+.story-panel {
+  margin: 14px;
+  padding: 16px 18px;
+  max-width: 760px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: rgba(12, 16, 26, 0.9);
+}
+
+.story-panel h3 {
+  margin: 0 0 10px;
+  font: 600 12px/1.4 ui-sans-serif, -apple-system, sans-serif;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.story-panel p {
+  margin: 0 0 12px;
+  font: 12px/1.6 ui-sans-serif, -apple-system, sans-serif;
+  color: var(--ink-dim);
+}
+
+.story-panel pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.story-panel .ok {
+  color: #8fe0a8;
+}
+
+.story-panel .bad {
+  color: #ffb0b0;
+}
+
+.story-panel code {
+  color: #cfe1ff;
+}
+
+.story-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.story-panel th,
+.story-panel td {
+  padding: 4px 10px 4px 0;
+  text-align: left;
+  border-bottom: 1px solid rgba(140, 160, 200, 0.12);
+}
+
+.story-panel th {
+  color: var(--ink-dim);
+  font-weight: 500;
+}
+
+/* --- HUD ------------------------------------------------------------------- */
+
+.story-hud {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  padding: 12px 16px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--panel);
+  backdrop-filter: blur(12px);
+  color: var(--ink);
+  font: 12px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  pointer-events: none;
+  min-width: 200px;
+  max-width: 300px;
+}
+
+.story-hud h2 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.story-hud .story-note {
+  margin: 0 0 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+  white-space: normal;
+}
+
+.story-hud dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.story-hud dt {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  align-self: center;
+}
+
+.story-hud dd {
+  margin: 0;
+  font-size: 11.5px;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+/* --- notice / error -------------------------------------------------------- */
+
+.story-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  max-width: min(640px, calc(100% - 40px));
+  padding: 12px 16px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  background: rgba(60, 12, 18, 0.92);
+  color: #ffd9d9;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  z-index: 2;
+}
+
+.story-notice[hidden] {
+  display: none;
+}
+
+/* A story that has not booted yet should not flash a black rectangle. */
+.story-host[data-state="booting"]::after {
+  content: "starting WebGPU…";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink-dim);
+  font: 12px ui-sans-serif, -apple-system, sans-serif;
+}
+
+.story-host[data-state="ready"]::after {
+  content: none;
+}

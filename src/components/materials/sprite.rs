@@ -1,12 +1,9 @@
-use wgpu::{util::DeviceExt, BlendState, ColorTargetState, ShaderModuleDescriptor, ShaderSource};
+use wgpu::{util::DeviceExt, BlendState, ShaderModuleDescriptor, ShaderSource};
 
 use crate::{
     components::material::MaterialTrait,
     renderer::Renderer,
-    utils::{
-        depth_texture,
-        texture::{self, Texture},
-    },
+    utils::texture::{self, Texture},
 };
 
 use super::shader::ShaderParser;
@@ -21,13 +18,41 @@ pub struct SpriteMaterial {
     pub uniform_buffer: wgpu::Buffer,
 }
 
+/// Configuration for [`SpriteMaterial`].
 pub struct SpriteMaterialConfig {
+    /// Quad width, in **view-space units** — the same units as the camera's
+    /// distance, so a sprite of width `1.0` is one world unit across.
     pub width: f32,
+    /// Quad height, in the same units as `width`. Defaults to the texture's
+    /// aspect ratio when zero.
     pub height: f32,
+    /// Whether to apply a radial SDF alpha cutoff, turning the quad into a disc.
+    ///
+    /// **Currently inert.** `sprite.wgsl` computes the SDF and discards outside
+    /// it unconditionally, with no `#ifdef` tied to this field, so `sprite.rs`
+    /// and `graph.rs` both set `radial: true` and get no different pipeline than
+    /// `radial: false` would. Kept because it documents the intent; wire it to a
+    /// define when a square-cut sprite is actually needed.
     pub radial: bool,
+    /// Whether the sprite shrinks with distance the way a world-space object
+    /// does.
+    ///
+    /// `true` (the default) keeps the quad at the sprite's own depth, so it
+    /// attenuates normally. `false` collapses the quad onto the camera plane,
+    /// which pins it to a constant screen size.
+    ///
+    /// Note the shader-level trap: this inserts the `SIZE_ATTENUATION` define,
+    /// and `SIZE_ATTENUATION` in `sprite.wgsl` is the branch that *disables*
+    /// attenuation. The double negative is why the flag is negated below — the
+    /// behaviour is right, the macro name is not.
     pub size_attenuation: bool,
+    /// A replacement vertex/fragment shader. When `None`, the built-in
+    /// `sprite.wgsl` is used.
     pub shader: Option<String>,
+    /// Pipeline name, for debugging.
     pub name: String,
+    /// The sprite texture. [`SpriteMaterial::new`] unwraps this, so it is
+    /// required in practice even though the type allows `None`.
     pub texture: Option<Texture>,
 }
 impl Default for SpriteMaterialConfig {
@@ -62,52 +87,22 @@ impl MaterialTrait for SpriteMaterial {
     fn get_render_pipeline(
         &mut self,
         renderer: &Renderer,
-        env_pipeline_layout: &Vec<&wgpu::BindGroupLayout>,
+        env_pipeline_layouts: &[Option<&wgpu::BindGroupLayout>],
         env_vertex_buffer_layout: Vec<wgpu::VertexBufferLayout>,
     ) -> &wgpu::RenderPipeline {
-        if self.pipeline.is_some() {
-            return self.pipeline.as_ref().unwrap();
+        if self.pipeline.is_none() {
+            self.pipeline = Some(crate::components::material::build_render_pipeline(
+                &renderer.device,
+                "Render Pipeline Sprite",
+                &self.shader_module,
+                renderer.swapchain_format,
+                Some(BlendState::ALPHA_BLENDING),
+                wgpu::PrimitiveTopology::TriangleList,
+                &self.bind_group_layout,
+                env_pipeline_layouts,
+                env_vertex_buffer_layout,
+            ));
         }
-        let device = &renderer.device;
-        let mut layouts = vec![&self.bind_group_layout];
-        for layout in env_pipeline_layout {
-            layouts.push(layout);
-        }
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Pipeline Layout"),
-            bind_group_layouts: &layouts.as_slice(), //[env_pipeline_layout, layouts].concat().as_slice(),
-            push_constant_ranges: &[],
-        });
-
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Render Pipeline Sprite"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &self.shader_module,
-                entry_point: "vs_main",
-                buffers: &env_vertex_buffer_layout,
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &self.shader_module,
-                entry_point: "fs_main",
-                targets: &[Some(ColorTargetState {
-                    format: renderer.swapchain_format,
-                    blend: Some(BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            multisample: wgpu::MultisampleState {
-                count: 1,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview: None,
-            depth_stencil: Some(depth_texture::get_default_depth_stencil()),
-        });
-        self.pipeline = Some(pipeline);
         self.pipeline.as_ref().unwrap()
     }
 }
@@ -176,8 +171,12 @@ impl SpriteMaterial {
             label: Some("texture_bind_group_layout"),
         });
 
-        let uniform_buffer =
-            Self::create_uniform_buffer(device, &[config.width as f32, config.height as f32, 0.]);
+        // `size` is declared as a vec3 in WGSL, which is 16-byte aligned; pad
+        // the buffer so the binding size is valid on every backend.
+        let uniform_buffer = Self::create_uniform_buffer(
+            device,
+            &[config.width as f32, config.height as f32, 0., 0.],
+        );
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             layout: &bind_group_layout,
             entries: &[
@@ -214,9 +213,10 @@ impl SpriteMaterial {
 
     pub fn create_uniform_buffer(device: &wgpu::Device, uniforms: &[f32]) -> wgpu::Buffer {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Uniform Buffer"),
+            label: Some("Sprite Size Uniform Buffer"),
             contents: bytemuck::cast_slice(uniforms),
-            usage: wgpu::BufferUsages::UNIFORM,
+            // COPY_DST so `set_sprite_size` can resize a live sprite.
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         })
     }
 }

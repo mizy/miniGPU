@@ -1,71 +1,47 @@
-use ::mini_gpu::{
-    components::controller::map::MapController, system::mesh_render::MeshRender, utils::axis,
-};
-use mini_gpu::mini_gpu;
-use winit::{
-    event::{Event, WindowEvent},
-    event_loop::EventLoop,
-    window::Window,
-};
-fn main() {
-    pollster::block_on(run());
-    print!("Hello, world!");
+//! The default perspective camera plus an interactive map-style controller.
+//!
+//! Left-drag pans, right-drag orbits, wheel zooms — see
+//! [`MapController`](mini_gpu::components::controller::map::MapController).
+//!
+//! A controller is just a value: the example owns it, feeds it window events
+//! through [`common::AppHooks::event`], and applies it in
+//! [`common::AppHooks::update`] before each frame.
+
+#[path = "common/mod.rs"]
+mod common;
+
+use mini_gpu::{components::controller::map::MapController, utils::axis, MiniGPU};
+use winit::event::WindowEvent;
+
+struct CameraDemo {
+    controller: MapController,
 }
 
-async fn run() {
-    env_logger::init();
-    let event_loop = EventLoop::new().unwrap();
-    let window = Window::new(&event_loop).unwrap();
-    let now_window_id = window.id();
-    let size = window.inner_size();
-    let mut mini_gpu = mini_gpu::MiniGPU::new(
-        mini_gpu::MiniGPUConfig {
-            width: size.width,
-            height: size.height,
+impl common::AppHooks for CameraDemo {
+    fn setup(&mut self, gpu: &mut MiniGPU) {
+        // A three-axis gizmo, sized to the scene.
+        axis::add_xyz_line(gpu, None);
+        self.controller.config.width = gpu.renderer.viewport.width;
+        self.controller.config.height = gpu.renderer.viewport.height;
+        self.controller.config.scale_factor = gpu.renderer.viewport.scale_factor;
+    }
+
+    fn event(&mut self, event: &WindowEvent, _gpu: &mut MiniGPU) {
+        self.controller.process_events(event);
+    }
+
+    fn update(&mut self, gpu: &mut MiniGPU) {
+        let camera = gpu.scene.get_default_camera().unwrap();
+        self.controller.update(camera);
+        camera.update_bind_group(&gpu.renderer);
+    }
+}
+
+fn main() {
+    common::run(
+        common::AppConfig::new("mini_gpu — camera"),
+        CameraDemo {
+            controller: MapController::default(),
         },
-        window,
-    )
-    .await;
-    axis::add_xyz_line(&mut mini_gpu, None);
-    let mut camera_controller = MapController::default();
-    mini_gpu
-        .renderer
-        .add_system("render".to_string(), Box::new(MeshRender {}));
-    event_loop
-        .run(move |event, target| match event {
-            Event::WindowEvent {
-                ref event,
-                window_id,
-            } if window_id == now_window_id => {
-                camera_controller.process_events(event);
-                match event {
-                    WindowEvent::RedrawRequested => {
-                        let camera = mini_gpu.scene.get_default_camera().unwrap();
-                        camera_controller.update(camera);
-                        camera.update_bind_group(&mini_gpu.renderer);
-                        if let Err(e) = mini_gpu.renderer.render(&mini_gpu.scene) {
-                            println!("Failed to render: {}", e);
-                        }
-                    }
-                    WindowEvent::Resized(physical_size) => {
-                        let camera = mini_gpu.scene.get_default_camera().unwrap();
-                        mini_gpu
-                            .renderer
-                            .resize(physical_size.width, physical_size.height);
-                        camera.set_aspect(
-                            physical_size.width as f32 / physical_size.height as f32,
-                            &mini_gpu.renderer,
-                        );
-                        mini_gpu.renderer.window.request_redraw();
-                    }
-                    WindowEvent::CloseRequested => target.exit(),
-                    _ => {}
-                }
-            }
-            Event::AboutToWait => {
-                mini_gpu.renderer.window.request_redraw();
-            }
-            _ => {}
-        })
-        .unwrap();
+    );
 }

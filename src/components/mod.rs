@@ -1,3 +1,4 @@
+#[cfg(feature = "desktop")]
 pub mod controller;
 pub mod instance;
 pub mod lights;

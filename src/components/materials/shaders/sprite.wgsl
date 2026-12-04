@@ -13,6 +13,11 @@ struct VertexOutput {
 
 #include <CameraUniform>
 
+// The include above only brings in the struct; the binding itself has to be
+// declared here so the indices line up with the env bind group the engine
+// builds (camera lives at group 1, binding 0).
+@group(1) @binding(0) var<uniform> camera: CameraUniform;
+
 @group(0) @binding(2)
 var<uniform> size: vec3<f32>;
 

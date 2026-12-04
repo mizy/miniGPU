@@ -1,96 +1,61 @@
-use ::mini_gpu::{
+//! Blinn-Phong shading with the scene's default directional light.
+//!
+//! Shows the two things a lit mesh needs: per-vertex normals, and a
+//! [`BlinnPhongMaterial`](mini_gpu::components::materials::blinn_phong::BlinnPhongMaterial)
+//! whose colour comes from `diffuse_color`.
+
+#[path = "common/mod.rs"]
+mod common;
+
+use glam::Vec3;
+use mini_gpu::{
     components::{
         controller::map::MapController,
-        material::{Material, MaterialConfig, MaterialTrait},
-        materials::{
-            basic::{BasicMaterial, BasicMaterialConfig},
-            blinn_phong::{BlinnPhongMaterial, BlinnPhongMaterialConfig},
-        },
+        material::MaterialTrait,
+        materials::blinn_phong::{BlinnPhongMaterial, BlinnPhongMaterialConfig},
         mesh::{Mesh, VertexFormat, VertexPositionNormal},
         perspective_camera::PerspectiveCamera,
     },
-    entity,
-    mini_gpu::MiniGPU,
-    system::mesh_render::MeshRender,
-    utils::{self},
+    entity::Entity,
+    MiniGPU,
 };
-use glam::Vec3;
-use mini_gpu::mini_gpu;
-use winit::{
-    event::{Event, WindowEvent},
-    event_loop::EventLoop,
-    window::Window,
-};
+use winit::event::WindowEvent;
+
+struct BlinnDemo {
+    controller: MapController,
+}
+
+impl common::AppHooks for BlinnDemo {
+    fn setup(&mut self, gpu: &mut MiniGPU) {
+        make_test_mesh(gpu);
+
+        self.controller.config.width = gpu.renderer.viewport.width;
+        self.controller.config.height = gpu.renderer.viewport.height;
+        self.controller.config.scale_factor = gpu.renderer.viewport.scale_factor;
+    }
+
+    fn event(&mut self, event: &WindowEvent, _gpu: &mut MiniGPU) {
+        self.controller.process_events(event);
+    }
+
+    fn update(&mut self, gpu: &mut MiniGPU) {
+        let camera = gpu.scene.get_default_camera().unwrap();
+        self.controller.update(camera);
+        camera.update_bind_group(&gpu.renderer);
+    }
+}
 
 fn main() {
-    pollster::block_on(run());
-    print!("Hello, world!");
-}
-
-async fn run() {
-    env_logger::init();
-    let event_loop = EventLoop::new().unwrap();
-    let window = Window::new(&event_loop).unwrap();
-    let size = window.inner_size();
-    let mut mini_gpu = mini_gpu::MiniGPU::new(
-        mini_gpu::MiniGPUConfig {
-            width: size.width,
-            height: size.height,
+    common::run(
+        common::AppConfig::new("mini_gpu — blinn-phong"),
+        BlinnDemo {
+            controller: MapController::default(),
         },
-        window,
-    )
-    .await;
-    make_test_mesh(&mut mini_gpu).await;
-    let mut camera_controller = MapController::default();
-    camera_controller.config.width = mini_gpu.renderer.viewport.width;
-    camera_controller.config.height = mini_gpu.renderer.viewport.height;
-
-    mini_gpu
-        .renderer
-        .add_system("render".to_string(), Box::new(MeshRender {}));
-    event_loop
-        .run(move |event, target| {
-            let window = &mini_gpu.renderer.window;
-            let camera = mini_gpu.scene.get_default_camera().unwrap();
-            match event {
-                Event::WindowEvent {
-                    ref event,
-                    window_id,
-                } if window_id == window.id() => {
-                    camera_controller.process_events(event);
-                    match event {
-                        WindowEvent::RedrawRequested => {
-                            camera_controller.update(camera);
-                            camera.update_bind_group(&mini_gpu.renderer);
-                            if let Err(e) = mini_gpu.renderer.render(&mini_gpu.scene) {
-                                println!("Failed to render: {}", e);
-                            }
-                        }
-                        WindowEvent::Resized(physical_size) => {
-                            mini_gpu
-                                .renderer
-                                .resize(physical_size.width, physical_size.height);
-                            camera.set_aspect(
-                                physical_size.width as f32 / physical_size.height as f32,
-                                &mini_gpu.renderer,
-                            );
-                            mini_gpu.renderer.window.request_redraw();
-                        }
-                        WindowEvent::CloseRequested => target.exit(),
-                        _ => {}
-                    }
-                }
-                Event::AboutToWait => {
-                    mini_gpu.renderer.window.request_redraw();
-                }
-                _ => {}
-            }
-        })
-        .unwrap();
+    );
 }
 
-async fn make_test_mesh(mini_gpu: &mut MiniGPU) {
-    let vertices: Vec<VertexPositionNormal> = vec![
+fn make_test_mesh(gpu: &mut MiniGPU) {
+    let vertices = [
         VertexPositionNormal {
             position: [0.5, 0.5, 0.],
             normal: [0., 0., 1.],
@@ -109,34 +74,29 @@ async fn make_test_mesh(mini_gpu: &mut MiniGPU) {
         bytemuck::cast_slice(&vertices),
         vec![0, 1, 2],
         VertexFormat::PositionNormal,
-        &mini_gpu.renderer,
+        &gpu.renderer,
     );
 
-    let mut default_material_config = BlinnPhongMaterialConfig::default();
-    default_material_config.diffuse_color = Vec3::new(1.0, 0.0, 0.0);
-    let material = BlinnPhongMaterial::new(default_material_config, &mini_gpu.renderer);
+    let material = BlinnPhongMaterial::new(
+        BlinnPhongMaterialConfig {
+            diffuse_color: Vec3::new(1.0, 0.0, 0.0),
+            ..Default::default()
+        },
+        &gpu.renderer,
+    );
 
-    // let material = BasicMaterial::new(
-    //     BasicMaterialConfig {
-    //         name: "basic_material".to_string(),
-    //         shader: None,
-    //         texture: None,
-    //         color: [1.0, 0.0, 0.0, 1.0],
-    //     },
-    //     &mini_gpu.renderer,
-    // );
-
-    let entity = entity::Entity::new();
-    let entity_id = mini_gpu.scene.add_entity(entity);
-    mini_gpu
-        .scene
+    let entity_id = gpu.scene.add_entity(Entity::new());
+    gpu.scene
         .set_entity_component::<Mesh>(entity_id, mesh, "mesh");
-    mini_gpu
-        .scene
-        .set_entity_component::<Box<dyn MaterialTrait>>(entity_id, Box::new(material), "material");
+    gpu.scene.set_entity_component::<Box<dyn MaterialTrait>>(
+        entity_id,
+        Box::new(material),
+        "material",
+    );
 
-    let camera = mini_gpu.scene.get_default_camera().unwrap();
-    let perspective_camera = camera.as_any().downcast_mut::<PerspectiveCamera>().unwrap();
-    perspective_camera.config.position.z = 10.0;
-    camera.update_bind_group(&mini_gpu.renderer);
+    // Pull the camera back so the triangle is comfortably in frame.
+    let camera = gpu.scene.get_default_camera().unwrap();
+    let perspective = camera.as_any().downcast_mut::<PerspectiveCamera>().unwrap();
+    perspective.config.position.z = 10.0;
+    camera.update_bind_group(&gpu.renderer);
 }

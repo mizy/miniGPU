@@ -134,3 +134,18 @@ types
 
 /target
 .gitconfig
+
+# wasm-pack output for the publishable package (rebuild with `make wasm`)
+# `dist` is also covered by the generic entry above; this spells out why.
+/dist
+
+# macOS
+.DS_Store
+
+# Storybook
+/storybook/node_modules
+/storybook/storybook-static
+# Both of these are build outputs: `pkg/` is the wasm package and `examples/` is a
+# copy of examples/models. `make storybook` regenerates them.
+/storybook/public/pkg
+/storybook/public/examples

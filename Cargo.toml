@@ -2,35 +2,83 @@
 name = "mini_gpu"
 version = "0.1.0"
 edition = "2021"
+description = "A lightweight, web-first WebGPU rendering engine for Rust and WebAssembly"
+license = "MIT"
+repository = "https://github.com/mizy/miniGPU"
+readme = "README.md"
+keywords = ["webgpu", "wgpu", "wasm", "rendering", "graphics"]
+categories = ["graphics", "wasm", "web-programming"]
 
 [workspace]
-members = [
-    "examples/wasm"
-]
+members = ["crates/mini_gpu_web"]
 
-[dependencies] 
-bytemuck = { version = "1.13", features = ["derive"] }
-env_logger = "0.10.0"
-image = "0.24.6"
-pollster = "0.3.0"
-wgpu = "0.20"
-winit = "0.29"
-cfg-if = "1.0.0"
-glam = "0.24"
-log = "0.4.19"
-tobj = {version="4.0",features=["async","tokio"]}
-reqwest = "0.11.20"
-anyhow = "1.0.75"
-regex = "1.9.5"
-lazy_static = "1.4.0"
-gltf = {version="1.4.1",features=["KHR_texture_transform"]}
+[lib]
+# `cdylib` is what wasm-pack needs when the engine itself is compiled to wasm,
+# `rlib` keeps it usable as a normal Rust dependency.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bytemuck = { version = "1.25", features = ["derive"] }
+glam = "0.34"
+log = "0.4"
+wgpu = "30.0"
+anyhow = "1.0"
+regex = "1.13"
+
+# ---- optional: desktop windowing (native only) ----
+winit = { version = "0.30", optional = true }
+pollster = { version = "1.0", optional = true }
+env_logger = { version = "0.11", optional = true }
+
+# ---- optional: asset loaders ----
+image = { version = "0.25", optional = true, default-features = false, features = [
+    "png",
+    "jpeg",
+] }
+tobj = { version = "4.0", optional = true }
+gltf = { version = "1.4", optional = true, features = ["KHR_texture_transform"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-web-sys = { version = "0.3.69", features = ["Document", "Window", "Element", "Location"] }
-getrandom = { version = "0.2", features = ["js"] }
+wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+    "Window",
+    "Document",
+    "Element",
+    "HtmlCanvasElement",
+    "CssStyleDeclaration",
+    "Location",
+    "Performance",
+    "Response",
+    "console",
+] }
+console_error_panic_hook = { version = "0.1", optional = true }
 
-[build.rustflags]
-cfg = "web_sys_unstable_api"
+[features]
+default = ["desktop", "assets"]
 
-[check.rustflags]
-cfg = "web_sys_unstable_api"
+# Native window + event loop support (winit). Not needed for wasm builds.
+desktop = ["dep:winit", "dep:pollster", "dep:env_logger"]
+
+# WebAssembly / browser (WebGPU) support. Enabled by `mini_gpu_web`.
+web = [
+    "dep:wasm-bindgen",
+    "dep:wasm-bindgen-futures",
+    "dep:js-sys",
+    "dep:web-sys",
+    "dep:console_error_panic_hook",
+]
+
+# Everything you need for the desktop examples.
+assets = ["assets-image", "assets-obj", "assets-gltf"]
+assets-image = ["dep:image"]
+assets-obj = ["dep:tobj"]
+assets-gltf = ["dep:gltf"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

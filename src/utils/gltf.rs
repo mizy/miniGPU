@@ -1,7 +1,5 @@
 use anyhow::Ok;
 use gltf::{buffer::Data, iter::Materials, Document};
-use image::GenericImage;
-use wgpu::util::DeviceExt;
 
 use crate::{
     components::{material::MaterialTrait, materials, mesh::Mesh},
@@ -19,15 +17,20 @@ pub struct ModelVertex {
     pub normal: [f32; 3],
 }
 
-pub async fn load_gltf(glb_model: &[u8], mini_gpu: &mut MiniGPU) -> anyhow::Result<usize> {
-    // check obj_materials result
+/// Load a binary glTF (`.glb`) from bytes into the scene.
+///
+/// Not `async`: everything comes out of the in-memory buffer, and `gltf::import_slice`
+/// decodes embedded images itself. It used to be declared `async` anyway, which
+/// forced every caller — including the wasm binding — into a needless
+/// `block_on`.
+pub fn load_gltf(glb_model: &[u8], mini_gpu: &mut MiniGPU) -> anyhow::Result<usize> {
     let (gltf, buffers, images) = gltf::import_slice(glb_model)?;
     let materials = gltf.materials();
     let materials_map = make_material_map(materials, images, &mini_gpu.renderer)?;
 
-    let parent_id = &mini_gpu.scene.add_default_entity();
-    append_mesh_children(*parent_id, mini_gpu, &gltf, &buffers, materials_map);
-    Ok(*parent_id)
+    let parent_id = mini_gpu.scene.add_default_entity();
+    append_mesh_children(parent_id, mini_gpu, &gltf, &buffers, materials_map);
+    Ok(parent_id)
 }
 
 pub fn make_material_map<'a>(
@@ -40,13 +43,17 @@ pub fn make_material_map<'a>(
     for material in materials {
         let diffuse_texture: Option<Texture>;
 
-        // 检查是否有基础颜色纹理
+        // A base-colour texture if the material has one…
         if let Some(texture_info) = material.pbr_metallic_roughness().base_color_texture() {
             let texture = texture_info.texture();
             let image_index = texture.source().index();
-            let image_data = &images[image_index];
+            let image_data = images.get(image_index).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "material references image {image_index}, but the file only carries {}",
+                    images.len()
+                )
+            })?;
 
-            // 创建纹理
             diffuse_texture = Some(Texture::from_rgb_data(
                 &renderer.device,
                 &renderer.queue,
@@ -55,24 +62,13 @@ pub fn make_material_map<'a>(
                 image_data.height,
                 texture.name().unwrap_or("Unnamed texture"),
             )?);
-            if diffuse_texture.is_none() {
-                println!("diffuse_texture is none {:?}", texture);
-                println!("image_data is none {:?}", image_data);
-                continue;
-            }
         } else {
-            println!("no base_color_texture {:?}", material.name());
-            let mut image = image::DynamicImage::new_rgba8(512, 512);
-            for x in 0..512 {
-                for y in 0..512 {
-                    image.put_pixel(x, y, image::Rgba([200, 200, 200, 255]));
-                }
-            }
-            diffuse_texture = Some(Texture::from_image(
+            // …otherwise a 1x1 grey, so the bind group layout stays identical
+            // across every material in the file.
+            diffuse_texture = Some(Texture::create_default_texture(
                 &renderer.device,
                 &renderer.queue,
-                &image,
-                material.name(),
+                [200, 200, 200, 255],
             )?);
         }
 

@@ -1,104 +1,34 @@
-use std::fs;
+//! Load a binary glTF (`.glb`) model and display it.
+//!
+//! glTF is the format DCC tools export to these days; `load_gltf` reads meshes,
+//! materials and embedded textures and adds them all to the scene.
 
-use ::mini_gpu::{
-    components::{
-        controller::map::MapController,
-        material::{Material, MaterialConfig, MaterialTrait},
-        mesh::Mesh,
-        perspective_camera::PerspectiveCamera,
-    },
-    entity::Entity,
-    mini_gpu::MiniGPU,
-    system::mesh_render::MeshRender,
-    utils::{self},
-};
-use mini_gpu::mini_gpu;
-use winit::{
-    event::{Event, WindowEvent},
-    event_loop::EventLoop,
-    window::Window,
-};
+#[path = "common/mod.rs"]
+mod common;
+
+use mini_gpu::{components::perspective_camera::PerspectiveCamera, utils, MiniGPU};
+
+struct GltfDemo;
+
+impl common::AppHooks for GltfDemo {
+    fn setup(&mut self, gpu: &mut MiniGPU) {
+        let path = std::path::Path::new("examples/models/SheenChair.glb");
+
+        match std::fs::read(path) {
+            Ok(bytes) => match utils::gltf::load_gltf(&bytes, gpu) {
+                Ok(entity_id) => println!("loaded {} as entity {entity_id}", path.display()),
+                Err(error) => eprintln!("failed to load {}: {error:?}", path.display()),
+            },
+            Err(error) => eprintln!("failed to read {}: {error}", path.display()),
+        }
+
+        let camera = gpu.scene.get_default_camera().unwrap();
+        let perspective = camera.as_any().downcast_mut::<PerspectiveCamera>().unwrap();
+        perspective.config.position.z = 10.0;
+        camera.update_bind_group(&gpu.renderer);
+    }
+}
 
 fn main() {
-    pollster::block_on(run());
-    print!("Hello, world!");
-}
-
-async fn run() {
-    env_logger::init();
-    let event_loop = EventLoop::new().unwrap();
-    let window = Window::new(&event_loop).unwrap();
-    let size = window.inner_size();
-    let mut mini_gpu = mini_gpu::MiniGPU::new(
-        mini_gpu::MiniGPUConfig {
-            width: size.width,
-            height: size.height,
-        },
-        window,
-    )
-    .await;
-    make_test_mesh(&mut mini_gpu).await;
-    let mut camera_controller = MapController::default();
-
-    mini_gpu
-        .renderer
-        .add_system("render".to_string(), Box::new(MeshRender {}));
-    event_loop
-        .run(move |event, target| {
-            let window = &mini_gpu.renderer.window;
-            let camera = mini_gpu.scene.get_default_camera().unwrap();
-            match event {
-                Event::WindowEvent {
-                    ref event,
-                    window_id,
-                } if window_id == window.id() => {
-                    camera_controller.process_events(event);
-                    match event {
-                        WindowEvent::RedrawRequested => {
-                            camera_controller.update(camera);
-                            camera.update_bind_group(&mini_gpu.renderer);
-                            if let Err(e) = mini_gpu.renderer.render(&mini_gpu.scene) {
-                                println!("Failed to render: {}", e);
-                            }
-                        }
-                        WindowEvent::Resized(physical_size) => {
-                            mini_gpu
-                                .renderer
-                                .resize(physical_size.width, physical_size.height);
-                            camera.set_aspect(
-                                physical_size.width as f32 / physical_size.height as f32,
-                                &mini_gpu.renderer,
-                            );
-                            mini_gpu.renderer.window.request_redraw();
-                        }
-                        WindowEvent::CloseRequested => target.exit(),
-                        _ => {}
-                    }
-                }
-                Event::AboutToWait => {
-                    mini_gpu.renderer.window.request_redraw();
-                }
-                _ => {}
-            }
-        })
-        .unwrap();
-}
-
-async fn make_test_mesh(mini_gpu: &mut MiniGPU) {
-    let path = std::path::Path::new("examples/models/SheenChair.glb");
-    let buffer = std::fs::read(path).unwrap();
-    let obj = utils::gltf::load_gltf(&buffer, mini_gpu).await;
-    match obj {
-        Ok(size) => {
-            println!("Loaded obj with entity {} ", size);
-        }
-        Err(e) => {
-            println!("Failed to load obj ({:?})", e,);
-        }
-    }
-
-    let camera = mini_gpu.scene.get_default_camera().unwrap();
-    let perspective_camera = camera.as_any().downcast_mut::<PerspectiveCamera>().unwrap();
-    perspective_camera.config.position.z = 10.0;
-    camera.update_bind_group(&mini_gpu.renderer);
+    common::run(common::AppConfig::new("mini_gpu — gltf"), GltfDemo);
 }
